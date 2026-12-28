@@ -1,0 +1,12 @@
+# mock_broker/docker-compose.yml에 얹는 오버라이드. mock_broker/.env(공유 GCP DB를 가리킴)는
+# 절대 건드리지 않는다 — environment: 블록이 env_file:보다 우선 적용되므로 DB_* 키만 여기서
+# 로컬 격리 DB로 덮어쓰고, 나머지(관리자 계정, client_id/secret 등)는 원본 .env 값을 그대로 쓴다.
+services:
+  app:
+    environment:
+      DB_HOST: host.docker.internal
+      DB_PORT: "3306"
+      DB_NAME: kbinvestory_local
+      DB_USER: root
+      DB_PASSWORD: changeme
+      MOCKBROKER_QUOTE_ENABLED: "true"

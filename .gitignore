@@ -1,0 +1,12 @@
+node_modules/
+fixtures/*.json
+.env
+.DS_Store
+CLAUDE.md
+
+# Terraform (state에는 DB 비밀번호가 평문으로 들어간다)
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan*
+*.tfvars

@@ -1,0 +1,22 @@
+{
+  "name": "loadtest-provision",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "provision": "bash local-env/provision.sh",
+    "env:up": "bash local-env/up.sh",
+    "env:down": "bash local-env/down.sh",
+    "env:down:wipe": "WIPE=true bash local-env/down.sh",
+    "backend:run": "bash local-env/run-backend.sh",
+    "k6:broker-sync": "k6 run scenarios/broker-sync.js",
+    "k6:tendency": "k6 run scenarios/tendency-analysis.js",
+    "k6:broker-sync:grafana": "k6 run -o influxdb=http://localhost:8086/k6 scenarios/broker-sync.js",
+    "k6:tendency:grafana": "k6 run -o influxdb=http://localhost:8086/k6 scenarios/tendency-analysis.js",
+    "test:all": "bash local-env/run-all.sh",
+    "observability:up": "docker compose -f local-env/observability-compose.yml up -d",
+    "observability:down": "docker compose -f local-env/observability-compose.yml down"
+  },
+  "dependencies": {
+    "mysql2": "^3.11.0"
+  }
+}

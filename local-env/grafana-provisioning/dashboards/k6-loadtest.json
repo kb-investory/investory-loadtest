@@ -1,0 +1,278 @@
+{
+  "title": "kbinvestory 부하테스트",
+  "uid": "kbinvestory-loadtest",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": true,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "timezone": "browser",
+  "templating": {
+    "list": [
+      {
+        "name": "scenario",
+        "label": "시나리오",
+        "type": "query",
+        "datasource": { "type": "influxdb", "uid": "k6-influxdb-ds" },
+        "query": "SHOW TAG VALUES FROM \"http_reqs\" WITH KEY = \"scenario\"",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": { "text": "All", "value": "$__all" }
+      }
+    ]
+  },
+  "panels": [
+    { "type": "row", "title": "요약", "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 }, "id": 100, "collapsed": false, "panels": [] },
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "총 요청수",
+      "gridPos": { "h": 4, "w": 8, "x": 0, "y": 1 },
+      "datasource": { "type": "influxdb", "uid": "k6-influxdb-ds" },
+      "targets": [
+        {
+          "query": "SELECT count(\"value\") FROM \"http_reqs\" WHERE $timeFilter AND \"scenario\" =~ /^$scenario$/",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "color": { "mode": "thresholds" }, "thresholds": { "steps": [{ "color": "text", "value": null }] } }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "textMode": "auto", "colorMode": "value" }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "측정 대상 에러율(%)",
+      "description": "setup_connect(사전 준비 단계 — 이미 연동된 계정이면 409가 정상)는 제외하고, 실제로 threshold가 걸리는 스텝(connect/resync/submit/poll)만 집계한다. #207 이후 tendency-analysis의 진짜 SLO는 이 패널이 아니라 아래 '성향분석 완료 SLO' 행의 analyze_completion_duration을 봐야 한다 — submit은 202를 즉시 반환하는 접수 응답일 뿐이다.",
+      "gridPos": { "h": 4, "w": 8, "x": 8, "y": 1 },
+      "datasource": { "type": "influxdb", "uid": "k6-influxdb-ds" },
+      "targets": [
+        {
+          "query": "SELECT mean(\"value\")*100 FROM \"http_req_failed\" WHERE $timeFilter AND \"step\" != 'setup_connect' AND \"scenario\" =~ /^$scenario$/",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "color": { "mode": "thresholds" },
+          "thresholds": { "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }, { "color": "red", "value": 10 }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "textMode": "auto", "colorMode": "value" }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "측정 대상 p95 레이턴시",
+      "description": "setup_connect(사전 준비 단계)는 제외하고 집계한다.",
+      "gridPos": { "h": 4, "w": 8, "x": 16, "y": 1 },
+      "datasource": { "type": "influxdb", "uid": "k6-influxdb-ds" },
+      "targets": [
+        {
+          "query": "SELECT percentile(\"value\", 95) FROM \"http_req_duration\" WHERE $timeFilter AND \"step\" != 'setup_connect' AND \"scenario\" =~ /^$scenario$/",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "color": { "mode": "thresholds" },
+          "thresholds": { "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 3000 }, { "color": "red", "value": 10000 }] }
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "textMode": "auto", "colorMode": "value" }
+    },
+    { "type": "row", "title": "부하 프로필", "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 }, "id": 101, "collapsed": false, "panels": [] },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "동시 사용자(VUs)",
+      "description": "시간에 따른 동시 실행 VU 수 — 부하 프로필 모양을 보여준다. 주의: k6의 vus 지표엔 태그가 전혀 없어서(scenario 포함) 위의 시나리오 선택 필터가 이 패널엔 적용되지 않는다 — 같은 시간대에 두 시나리오를 겹쳐 돌리면 VU 램프가 섞여 보일 수 있다.",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 6 },
+      "datasource": { "type": "influxdb", "uid": "k6-influxdb-ds" },
+      "targets": [
+        {
+          "query": "SELECT mean(\"value\") FROM \"vus\" WHERE $timeFilter GROUP BY time($__interval) fill(previous)",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "alias": "VUs",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "drawStyle": "line", "fillOpacity": 15 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "single" } }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "초당 요청수",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 6 },
+      "datasource": { "type": "influxdb", "uid": "k6-influxdb-ds" },
+      "targets": [
+        {
+          "query": "SELECT count(\"value\") FROM \"http_reqs\" WHERE $timeFilter AND \"scenario\" =~ /^$scenario$/ GROUP BY time($__interval) fill(0)",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "alias": "requests",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "custom": { "drawStyle": "bars", "fillOpacity": 30 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "single" } }
+    },
+    { "type": "row", "title": "스텝별 HTTP 레이턴시 (connect/resync/submit/poll/setup_connect)", "gridPos": { "h": 1, "w": 24, "x": 0, "y": 13 }, "id": 102, "collapsed": false, "panels": [] },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "평균 레이턴시 (스텝별)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+      "datasource": { "type": "influxdb", "uid": "k6-influxdb-ds" },
+      "targets": [
+        {
+          "query": "SELECT mean(\"value\") FROM \"http_req_duration\" WHERE $timeFilter AND \"scenario\" =~ /^$scenario$/ GROUP BY time($__interval), \"step\" fill(null)",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "alias": "$tag_step",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ms", "custom": { "drawStyle": "line", "fillOpacity": 10 } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "p95 레이턴시 (스텝별)",
+      "description": "60000ms 근처에 붙어있으면 실제 처리시간이 아니라 k6 기본 요청 타임아웃(60초)에 걸린 것",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+      "datasource": { "type": "influxdb", "uid": "k6-influxdb-ds" },
+      "targets": [
+        {
+          "query": "SELECT percentile(\"value\", 95) FROM \"http_req_duration\" WHERE $timeFilter AND \"scenario\" =~ /^$scenario$/ GROUP BY time($__interval), \"step\" fill(null)",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "alias": "$tag_step",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": { "drawStyle": "line", "fillOpacity": 10 },
+          "thresholds": { "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 3000 }, { "color": "red", "value": 55000 }] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi" } }
+    },
+    { "type": "row", "title": "스텝별 에러율", "gridPos": { "h": 1, "w": 24, "x": 0, "y": 22 }, "id": 103, "collapsed": false, "panels": [] },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "에러율 (스텝별, %)",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 23 },
+      "datasource": { "type": "influxdb", "uid": "k6-influxdb-ds" },
+      "targets": [
+        {
+          "query": "SELECT mean(\"value\")*100 FROM \"http_req_failed\" WHERE $timeFilter AND \"scenario\" =~ /^$scenario$/ GROUP BY time($__interval), \"step\" fill(null)",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "alias": "$tag_step",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "custom": { "drawStyle": "line", "fillOpacity": 15 },
+          "thresholds": { "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 1 }, { "color": "red", "value": 10 }] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi" } }
+    },
+    { "type": "row", "title": "성향분석 완료 SLO (#207 비동기 job — tendency-analysis 전용)", "gridPos": { "h": 1, "w": 24, "x": 0, "y": 31 }, "id": 104, "collapsed": false, "panels": [] },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "완료까지 걸린 시간 (submit → SUCCESS/FAILED, ms)",
+      "description": "http_req_duration이 아니라 커스텀 Trend 메트릭이다 — submit(202 접수)부터 GET 폴링으로 run.runStatus가 SUCCESS/FAILED로 확정될 때까지 클라이언트가 실제로 기다린 총 시간. #207 이후 진짜 SLO는 이 패널이다. scenario 필터는 이 메트릭엔 적용 안 됨(tendency-analysis에서만 발생).",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 32 },
+      "datasource": { "type": "influxdb", "uid": "k6-influxdb-ds" },
+      "targets": [
+        {
+          "query": "SELECT percentile(\"value\", 95) FROM \"analyze_completion_duration\" WHERE $timeFilter GROUP BY time($__interval)",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "alias": "p95",
+          "refId": "A"
+        },
+        {
+          "query": "SELECT mean(\"value\") FROM \"analyze_completion_duration\" WHERE $timeFilter GROUP BY time($__interval)",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "alias": "평균",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": { "drawStyle": "line", "fillOpacity": 10 },
+          "thresholds": { "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 3000 }, { "color": "red", "value": 10000 }] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "제출 즉시접수율 vs 최종성공률 (%)",
+      "description": "analyze_accepted: POST 202 응답의 body.runStatus가 REQUESTED였던 비율(분모: 전체 제출) — FAILED면 analysisRunExecutor 큐 포화로 즉시 거부된 것. analyze_success: 최종적으로 SUCCESS로 끝난 비율 — 즉시거부/실행중실패 둘 다 실패로 잡는다. 이 둘이 크게 벌어져 있으면(즉시접수율은 낮은데 성공률은 그럭저럭) 큐 용량이 병목이라는 뜻.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 32 },
+      "datasource": { "type": "influxdb", "uid": "k6-influxdb-ds" },
+      "targets": [
+        {
+          "query": "SELECT mean(\"value\")*100 FROM \"analyze_accepted\" WHERE $timeFilter GROUP BY time($__interval)",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "alias": "즉시접수율",
+          "refId": "A"
+        },
+        {
+          "query": "SELECT mean(\"value\")*100 FROM \"analyze_success\" WHERE $timeFilter GROUP BY time($__interval)",
+          "rawQuery": true,
+          "resultFormat": "time_series",
+          "alias": "최종성공률",
+          "refId": "B"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "custom": { "drawStyle": "line", "fillOpacity": 15 },
+          "thresholds": { "steps": [{ "color": "red", "value": null }, { "color": "orange", "value": 90 }, { "color": "green", "value": 99 }] }
+        },
+        "overrides": []
+      },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "min"] }, "tooltip": { "mode": "multi" } }
+    }
+  ]
+}
